@@ -1,0 +1,44 @@
+name: build-and-test
+
+on:
+  push:
+    branches:
+      - fix/dependency-security-updates
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - uses: nuget/setup-nuget@v2
+
+      - name: Restore packages
+        shell: pwsh
+        run: |
+          foreach ($p in 'CodingKata2Go.WebServices.Tests', 'CodingKata2Go.WebServices', 'CodingKata2Go.Infrastructure', 'CodingKata2Go.Sandbox') {
+            nuget restore "Source\$p\packages.config" -PackagesDirectory Source\packages -NonInteractive
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build
+        run: msbuild Source\CodingKata2Go.WebServices.Tests\CodingKata2Go.WebServices.Tests.csproj /p:Configuration=Release /p:TargetFrameworkVersion=v4.8 /m /v:minimal
+
+      - name: Install NUnit console runner
+        run: nuget install NUnit.Runners -Version 2.6.2 -OutputDirectory tools -NonInteractive
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Path Source -Recurse -Filter CodingKata2Go.WebServices.Tests.dll | Where-Object { $_.FullName -match 'Release' } | Select-Object -First 1
+          & (Get-ChildItem -Path tools -Recurse -Filter nunit-console.exe | Select-Object -First 1).FullName $dll.FullName -nologo
+          exit $LASTEXITCODE
